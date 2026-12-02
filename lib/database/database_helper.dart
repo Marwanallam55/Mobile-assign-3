@@ -100,6 +100,29 @@ class DatabaseHelper {
     return rows.map((row) => FoodItem.fromMap(row)).toList();
   }
 
+  /// Adds a new menu item and returns its new id.
+  Future<int> insertFoodItem(FoodItem item) async {
+    final db = await database;
+    return db.insert(foodItemsTable, item.toMap());
+  }
+
+  /// Updates an existing menu item. Returns how many rows changed.
+  Future<int> updateFoodItem(FoodItem item) async {
+    final db = await database;
+    return db.update(
+      foodItemsTable,
+      item.toMap(),
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+  }
+
+  /// Deletes a menu item by id. Saved plans keep their own copy of the item.
+  Future<int> deleteFoodItem(int id) async {
+    final db = await database;
+    return db.delete(foodItemsTable, where: 'id = ?', whereArgs: [id]);
+  }
+
   // ---------------------------------------------------------------------------
   // Order plans
   // ---------------------------------------------------------------------------
@@ -131,6 +154,22 @@ class DatabaseHelper {
     return OrderPlan.fromMap(rows.first, items);
   }
 
+  /// Finds one plan by its id, or null if it was deleted.
+  Future<OrderPlan?> getOrderPlanById(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      orderPlansTable,
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    final items = await _getPlanItems(db, id);
+    return OrderPlan.fromMap(rows.first, items);
+  }
+
   /// Gets every saved plan, newest date first.
   Future<List<OrderPlan>> getAllOrderPlans() async {
     final db = await database;
@@ -141,6 +180,31 @@ class DatabaseHelper {
       plans.add(OrderPlan.fromMap(row, items));
     }
     return plans;
+  }
+
+  /// Updates a plan's date/target and replaces its items with the new list.
+  Future<void> updateOrderPlan(OrderPlan plan) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update(
+        orderPlansTable,
+        plan.toMap(),
+        where: 'id = ?',
+        whereArgs: [plan.id],
+      );
+      await txn.delete(
+        orderPlanItemsTable,
+        where: 'plan_id = ?',
+        whereArgs: [plan.id],
+      );
+      await _insertPlanItems(txn, plan.id!, plan.items);
+    });
+  }
+
+  /// Deletes a plan. Its items are removed by ON DELETE CASCADE.
+  Future<int> deleteOrderPlan(int id) async {
+    final db = await database;
+    return db.delete(orderPlansTable, where: 'id = ?', whereArgs: [id]);
   }
 
   /// Writes the item rows for one plan.

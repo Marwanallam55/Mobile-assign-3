@@ -9,8 +9,11 @@ import 'plan_details_screen.dart';
 
 /// Lets the user enter a target cost, pick a date and tick food items.
 /// An item can't be ticked if it would push the total over the target.
+/// The same screen is reused to edit an existing plan.
 class PlanOrderScreen extends StatefulWidget {
-  const PlanOrderScreen({super.key});
+  final OrderPlan? existingPlan; // null means we are making a new plan
+
+  const PlanOrderScreen({super.key, this.existingPlan});
 
   @override
   State<PlanOrderScreen> createState() => _PlanOrderScreenState();
@@ -23,9 +26,16 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   final Set<int> _selectedItemIds = {};
   bool _isLoading = true;
 
+  bool get _isEditing => widget.existingPlan != null;
+
   @override
   void initState() {
     super.initState();
+    final plan = widget.existingPlan;
+    if (plan != null) {
+      _targetCostController.text = plan.targetCost.toStringAsFixed(2);
+      _selectedDate = Formatters.fromDbDate(plan.planDate);
+    }
     _loadMenu();
   }
 
@@ -35,14 +45,33 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     super.dispose();
   }
 
-  /// Loads the menu from the database.
+  /// Loads the menu from the database. When editing, it also ticks the
+  /// items that are already in the plan.
   Future<void> _loadMenu() async {
     final items = await DatabaseHelper.instance.getAllFoodItems();
+    final menuIds = items.map((item) => item.id).toSet();
+    var missingCount = 0;
+
+    if (widget.existingPlan != null) {
+      for (final planItem in widget.existingPlan!.items) {
+        if (planItem.id != null && menuIds.contains(planItem.id)) {
+          _selectedItemIds.add(planItem.id!);
+        } else {
+          missingCount++;
+        }
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _menuItems = items;
       _isLoading = false;
     });
+
+    if (missingCount > 0) {
+      _showMessage(
+          '$missingCount item(s) in this plan are no longer on the menu and were left out.');
+    }
   }
 
   /// The target typed by the user, or null if the box isn't a valid number.
@@ -115,7 +144,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     setState(() => _selectedItemIds.add(item.id!));
   }
 
-  /// Checks everything, then saves the plan to the database.
+  /// Checks everything, then inserts a new plan or updates the existing one.
   Future<void> _saveOrderPlan() async {
     final target = _targetCost;
     if (target == null) {
@@ -137,44 +166,52 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     // Only one plan is allowed per date (plan_date is UNIQUE in the table).
     final planOnSameDate =
         await DatabaseHelper.instance.getOrderPlanByDate(planDate);
-    if (planOnSameDate != null) {
+    if (planOnSameDate != null && planOnSameDate.id != widget.existingPlan?.id) {
       _showMessage(
           'There is already a plan for ${Formatters.displayDate(_selectedDate)}. '
-          'Pick another date.',
+          'Edit that one from Order Plans instead.',
           isError: true);
       return;
     }
 
     final plan = OrderPlan(
+      id: widget.existingPlan?.id,
       planDate: planDate,
       targetCost: target,
       items: _selectedItems,
     );
 
-    final newId = await DatabaseHelper.instance.insertOrderPlan(plan);
-    if (!mounted) return;
-    _showMessage('Order plan saved');
-    // Show the saved plan in place of this form.
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PlanDetailsScreen(
-          plan: OrderPlan(
-            id: newId,
-            planDate: plan.planDate,
-            targetCost: plan.targetCost,
-            items: plan.items,
+    if (_isEditing) {
+      await DatabaseHelper.instance.updateOrderPlan(plan);
+      if (!mounted) return;
+      _showMessage('Order plan updated');
+      Navigator.pop(context, true);
+    } else {
+      final newId = await DatabaseHelper.instance.insertOrderPlan(plan);
+      if (!mounted) return;
+      _showMessage('Order plan saved');
+      // Show the saved plan in place of this form.
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PlanDetailsScreen(
+            plan: OrderPlan(
+              id: newId,
+              planDate: plan.planDate,
+              targetCost: plan.targetCost,
+              items: plan.items,
+            ),
           ),
         ),
-      ),
-    );
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-          title: const Text('Plan an Order')),
+          title: Text(_isEditing ? 'Edit Order Plan' : 'Plan an Order')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(
@@ -193,7 +230,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
                 child: ElevatedButton.icon(
                   onPressed: _saveOrderPlan,
                   icon: const Icon(Icons.save),
-                  label: const Text('Save Order Plan'),
+                  label: Text(_isEditing ? 'Update Order Plan' : 'Save Order Plan'),
                 ),
               ),
             ),

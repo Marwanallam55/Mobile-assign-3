@@ -8,6 +8,7 @@ void main() {
     await tester.pumpWidget(const SubwayOrderApp());
 
     expect(find.text('Subway Order Planner'), findsOneWidget);
+    expect(find.text('Plan an Order'), findsOneWidget);
     expect(find.text('Menu'), findsOneWidget);
   });
 }

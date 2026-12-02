@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../widgets/subway_logo.dart';
 import 'menu_screen.dart';
+import 'plan_order_screen.dart';
 
 /// First screen of the app: the logo and buttons to the three main features.
 class HomeScreen extends StatelessWidget {
@@ -32,6 +33,12 @@ class HomeScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 16, color: AppTheme.subwayDarkGreen),
               ),
               const SizedBox(height: 40),
+              _HomeButton(
+                icon: Icons.add_shopping_cart,
+                label: 'Plan an Order',
+                onPressed: () => _openScreen(context, const PlanOrderScreen()),
+              ),
+              const SizedBox(height: 16),
               _HomeButton(
                 icon: Icons.restaurant_menu,
                 label: 'Menu',

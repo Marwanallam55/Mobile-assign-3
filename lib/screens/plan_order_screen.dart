@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../database/database_helper.dart';
 import '../models/food_item.dart';
+import '../models/order_plan.dart';
 import '../utils/formatters.dart';
+import 'plan_details_screen.dart';
 
 /// Lets the user enter a target cost, pick a date and tick food items.
 /// An item can't be ticked if it would push the total over the target.
@@ -113,6 +115,61 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     setState(() => _selectedItemIds.add(item.id!));
   }
 
+  /// Checks everything, then saves the plan to the database.
+  Future<void> _saveOrderPlan() async {
+    final target = _targetCost;
+    if (target == null) {
+      _showMessage('Enter a valid target cost.', isError: true);
+      return;
+    }
+    if (_selectedItemIds.isEmpty) {
+      _showMessage('Pick at least one food item.', isError: true);
+      return;
+    }
+    if (_isOverBudget) {
+      _showMessage('Your items are over the target cost. Remove some first.',
+          isError: true);
+      return;
+    }
+
+    final planDate = Formatters.toDbDate(_selectedDate);
+
+    // Only one plan is allowed per date (plan_date is UNIQUE in the table).
+    final planOnSameDate =
+        await DatabaseHelper.instance.getOrderPlanByDate(planDate);
+    if (planOnSameDate != null) {
+      _showMessage(
+          'There is already a plan for ${Formatters.displayDate(_selectedDate)}. '
+          'Pick another date.',
+          isError: true);
+      return;
+    }
+
+    final plan = OrderPlan(
+      planDate: planDate,
+      targetCost: target,
+      items: _selectedItems,
+    );
+
+    final newId = await DatabaseHelper.instance.insertOrderPlan(plan);
+    if (!mounted) return;
+    _showMessage('Order plan saved');
+    // Show the saved plan in place of this form.
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PlanDetailsScreen(
+          plan: OrderPlan(
+            id: newId,
+            planDate: plan.planDate,
+            targetCost: plan.targetCost,
+            items: plan.items,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -127,6 +184,18 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
                 const Divider(height: 1),
                 Expanded(child: _buildItemList()),
               ],
+            ),
+      bottomNavigationBar: _isLoading
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: ElevatedButton.icon(
+                  onPressed: _saveOrderPlan,
+                  icon: const Icon(Icons.save),
+                  label: const Text('Save Order Plan'),
+                ),
+              ),
             ),
     );
   }
